@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#090e13">
-<title>Islas AR · Exhibición 3D y Realidad Aumentada</title>
+<title>El mundo de la Facultad de Artes</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,600;0,700;1,600&family=JetBrains+Mono:wght@500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -160,6 +160,40 @@
     user-select:none;
   }
   @media (max-width:640px){.hero{padding:24px 20px}}
+
+  .hero{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:28px}
+  .hero-text{flex:1 1 320px;min-width:0;position:relative;z-index:1}
+  .hero-qr{
+    position:relative;
+    z-index:1;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    gap:10px;
+    margin:0 auto;
+  }
+  .hero-qr-frame{
+    padding:12px;
+    border-radius:18px;
+    background:#fff;
+    box-shadow:0 12px 28px rgba(0,0,0,.4);
+    line-height:0;
+  }
+  .hero-qr-frame canvas{width:168px;height:168px;display:block;image-rendering:pixelated}
+  .hero-qr-cap{
+    margin:0;
+    max-width:24ch;
+    text-align:center;
+    font-family:var(--mono);
+    font-size:.7rem;
+    font-weight:600;
+    letter-spacing:.1em;
+    text-transform:uppercase;
+    color:var(--accent);
+    line-height:1.4;
+  }
+  /* En celulares y tabletas el QR sobra: ya estás dentro de la página */
+  @media (hover:none) and (pointer:coarse){.hero-qr{display:none}}
 
   .hero-kicker{
     display:inline-flex;
@@ -640,17 +674,6 @@
     color:var(--ink-2);
     max-width:48ch;
   }
-  .sheet-warn{
-    margin:0;
-    padding:8px 12px;
-    border-radius:10px;
-    border:1px solid var(--warm);
-    background:rgba(245,158,11,.12);
-    color:#fde68a;
-    font-size:.8rem;
-    line-height:1.45;
-    text-align:center;
-  }
   .btn-x{
     width:36px;
     height:36px;
@@ -771,9 +794,17 @@
 
     <main class="wrap">
       <section class="hero">
-        <span class="hero-kicker">Colección Interactiva</span>
-        <h1>Seis islas en volumen 3D y Realidad Aumentada</h1>
-        <p>Toca una isla para abrir su modelo 3D, gíralo libremente y haz clic sobre el modelo para abrir su galería.</p>
+        <div class="hero-text">
+          <span class="hero-kicker">Seis islas · 3D y Realidad Aumentada</span>
+          <h1>El mundo de la Facultad de Artes</h1>
+          <p>Toca una isla para abrir su modelo 3D, gíralo libremente y haz clic sobre el modelo para abrir su galería.</p>
+        </div>
+        <div class="hero-qr">
+          <div class="hero-qr-frame">
+            <canvas id="homeQr" width="168" height="168" aria-label="Código QR para abrir esta página en el celular"></canvas>
+          </div>
+          <p class="hero-qr-cap">Escanea y entra desde tu celular</p>
+        </div>
       </section>
 
       <div id="gridIslas" class="grid"></div>
@@ -853,7 +884,6 @@
         <button id="closeQr" class="btn-x" type="button" aria-label="Cerrar">×</button>
       </div>
       <p class="sheet-copy">Escanea este código con la cámara de tu teléfono para abrir directamente esta isla en 3D y proyectarla en AR.</p>
-      <p id="qrWarn" class="sheet-warn" hidden>Esta dirección es local (localhost o archivo): el celular no podrá abrirla. Publica el sitio en HTTPS para que el QR funcione.</p>
       <div class="qr-wrap">
         <div class="qr-frame">
           <canvas id="qrCanvas" width="188" height="188" aria-label="Código QR"></canvas>
@@ -1218,7 +1248,6 @@ const el = {
   qrTitle: document.getElementById("qrTitle"),
   qrCanvas: document.getElementById("qrCanvas"),
   qrUrl: document.getElementById("qrUrl"),
-  qrWarn: document.getElementById("qrWarn"),
   copyUrl: document.getElementById("copyUrl")
 };
 
@@ -1500,7 +1529,6 @@ function openQr() {
   el.qrTitle.textContent = `QR · ${isla.nombre}`;
   el.qrUrl.value = target;
   el.copyUrl.textContent = "Copiar enlace";
-  el.qrWarn.hidden = !(["localhost", "127.0.0.1", "::1", ""].includes(u.hostname) || u.protocol === "file:");
   try {
     QREncoder.draw(el.qrCanvas, target);
   } catch {
@@ -1662,6 +1690,21 @@ el.copyUrl.addEventListener("click", async () => {
 });
 
 buildCatalog();
+
+function drawHomeQr() {
+  const canvas = document.getElementById("homeQr");
+  if (!canvas) return;
+  const u = new URL(window.location.href);
+  u.searchParams.delete("isla");
+  u.hash = "";
+  try {
+    QREncoder.draw(canvas, u.toString());
+  } catch {
+    canvas.closest(".hero-qr").hidden = true;
+    return;
+  }
+}
+drawHomeQr();
 
 const param = new URLSearchParams(window.location.search).get("isla");
 if (param) {
