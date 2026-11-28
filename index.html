@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#090e13">
 <title>Islas AR · Exhibición 3D y Realidad Aumentada</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +31,7 @@
     --r-md:12px;
     --shadow:0 24px 52px rgba(0,0,0,.48);
     --ease:cubic-bezier(.22,.61,.36,1);
+    color-scheme:dark;
   }
 
   *,*::before,*::after{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -53,6 +55,9 @@
     -webkit-font-smoothing:antialiased;
     text-rendering:optimizeLegibility;
   }
+
+  /* El fondo solo se pinta en html (antes se duplicaba en body) */
+  body{background:none}
 
   body.in-viewer{
     overflow:hidden;
@@ -238,6 +243,7 @@
     flex-direction:column;
     flex:1;
   }
+  .card-main:focus-visible{outline:2px solid var(--accent);outline-offset:-4px}
 
   .card-media{
     height:232px;
@@ -292,6 +298,16 @@
   .card:hover .island-box img{
     transform:scale(1.07) translateY(-4px);
     filter:drop-shadow(0 24px 30px rgba(0,0,0,.85));
+  }
+
+  /* Tarjeta sin portada */
+  .island-box.is-empty img{display:none}
+  .island-box.is-empty::after{
+    content:"Sin vista previa";
+    font-family:var(--mono);
+    font-size:.72rem;
+    color:var(--ink-3);
+    letter-spacing:.06em;
   }
 
   .card-index{
@@ -487,14 +503,15 @@
   .hud-spacer{width:88px}
   @media (max-width:520px){.hud-spacer{display:none}}
 
+  /* Mensaje de estado: ahora se ajusta en varias líneas y queda sobre los botones */
   .status-pill{
     position:absolute;
-    bottom:84px;
+    bottom:calc(max(20px,env(safe-area-inset-bottom)) + 62px);
     left:50%;
     transform:translateX(-50%);
     z-index:9;
     padding:7px 16px;
-    border-radius:999px;
+    border-radius:18px;
     background:rgba(9,14,19,.86);
     border:1px solid var(--line-2);
     font-family:var(--body);
@@ -502,10 +519,10 @@
     line-height:1.3;
     font-variant-numeric:tabular-nums;
     color:var(--ink-2);
-    white-space:nowrap;
-    max-width:92vw;
-    overflow:hidden;
-    text-overflow:ellipsis;
+    width:max-content;
+    max-width:min(92vw,520px);
+    text-align:center;
+    white-space:normal;
     pointer-events:none;
     transition:border-color .2s ease,color .2s ease;
   }
@@ -571,6 +588,8 @@
     justify-content:center;
     gap:6px;
   }
+  /* En modo AR se oculta "Ver en AR" para que los botones no se amontonen */
+  .stage.is-ar-mode #btnAr{display:none}
 
   .modal{
     display:none;
@@ -620,6 +639,17 @@
     line-height:1.58;
     color:var(--ink-2);
     max-width:48ch;
+  }
+  .sheet-warn{
+    margin:0;
+    padding:8px 12px;
+    border-radius:10px;
+    border:1px solid var(--warm);
+    background:rgba(245,158,11,.12);
+    color:#fde68a;
+    font-size:.8rem;
+    line-height:1.45;
+    text-align:center;
   }
   .btn-x{
     width:36px;
@@ -720,6 +750,10 @@
     font-size:.76rem;
     font-variant-numeric:tabular-nums;
   }
+
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation:none!important;transition:none!important}
+  }
 </style>
 </head>
 <body>
@@ -781,7 +815,7 @@
       </model-viewer>
     </div>
 
-    <div id="statusPill" class="status-pill">Clic en el modelo 3D para abrir galería · Arrastra para girar</div>
+    <div id="statusPill" class="status-pill" role="status" aria-live="polite">Clic en el modelo 3D para abrir galería · Arrastra para girar</div>
 
     <div class="hud-bottom">
       <button id="btnAr" class="action-btn primary" type="button">Ver en AR</button>
@@ -799,7 +833,7 @@
       </div>
       <p id="galDesc" class="sheet-copy"></p>
       <div id="galBox" class="gallery-box">
-        <img id="galImg" alt="">
+        <img id="galImg" alt="" decoding="async">
         <div class="gallery-cap">
           <span id="galCap"></span>
           <strong id="galCount"></strong>
@@ -819,6 +853,7 @@
         <button id="closeQr" class="btn-x" type="button" aria-label="Cerrar">×</button>
       </div>
       <p class="sheet-copy">Escanea este código con la cámara de tu teléfono para abrir directamente esta isla en 3D y proyectarla en AR.</p>
+      <p id="qrWarn" class="sheet-warn" hidden>Esta dirección es local (localhost o archivo): el celular no podrá abrirla. Publica el sitio en HTTPS para que el QR funcione.</p>
       <div class="qr-wrap">
         <div class="qr-frame">
           <canvas id="qrCanvas" width="188" height="188" aria-label="Código QR"></canvas>
@@ -859,6 +894,7 @@ const QREncoder = (() => {
     return out.slice(msg.length);
   };
 
+  // [versión, palabras de datos, ec por bloque, bloques] — nivel L
   const SPECS = [
     null,
     [1, 19, 7, 1], [2, 34, 10, 1], [3, 55, 15, 1], [4, 80, 20, 1],
@@ -869,10 +905,10 @@ const QREncoder = (() => {
 
   function pickVersion(byteLen) {
     for (let v = 1; v <= 10; v++) {
-      const cap = SPECS[v][1] - (v >= 10 ? 2 : 1);
-      if (byteLen <= cap) return v;
+      const needed = Math.ceil((4 + (v >= 10 ? 16 : 8) + 8 * byteLen) / 8);
+      if (needed <= SPECS[v][1]) return v;
     }
-    return 10;
+    throw new Error("URL demasiado larga para el QR");
   }
 
   function buildMatrix(text) {
@@ -904,7 +940,8 @@ const QREncoder = (() => {
     const dChunks = [], eChunks = [];
     let offset = 0;
     for (let b = 0; b < blocks; b++) {
-      const len = shortLen + (b < longCount ? 1 : 0);
+      // Los bloques largos van al final
+      const len = shortLen + (b >= blocks - longCount ? 1 : 0);
       const chunk = data.slice(offset, offset + len);
       offset += len;
       dChunks.push(chunk);
@@ -942,14 +979,30 @@ const QREncoder = (() => {
       setFixed(6, i, i % 2 === 0);
       setFixed(i, 6, i % 2 === 0);
     }
+
+    // Patrones de alineación: solo se omiten los que chocan con los finders
     const centers = ALIGN[v];
+    const last = centers[centers.length - 1];
     for (const r of centers) for (const c of centers) {
-      if (fixed[r][c]) continue;
+      if ((r === 6 && c === 6) || (r === 6 && c === last) || (r === last && c === 6)) continue;
       for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
         setFixed(r + dr, c + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
       }
     }
     setFixed(size - 8, 8, true);
+
+    // Información de versión (v7 en adelante)
+    if (v >= 7) {
+      let rem = v;
+      for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      const vb = (v << 12) | rem;
+      for (let i = 0; i < 18; i++) {
+        const bit = ((vb >>> i) & 1) === 1;
+        const a = size - 11 + (i % 3), b = Math.floor(i / 3);
+        setFixed(b, a, bit);
+        setFixed(a, b, bit);
+      }
+    }
 
     for (let i = 0; i < 9; i++) {
       if (!fixed[8][i]) fixed[8][i] = "fmt";
@@ -1133,6 +1186,7 @@ const ISLAS = [
 
 const EXTS = [".png", ".jpg", ".jpeg", ".webp", ".PNG", ".JPG", ".JPEG", ".WEBP"];
 const imgCache = new Map();
+const hasImgExt = n => EXTS.some(x => n.toLowerCase().endsWith(x.toLowerCase()));
 
 const el = {
   catalogView: document.getElementById("catalogView"),
@@ -1164,6 +1218,7 @@ const el = {
   qrTitle: document.getElementById("qrTitle"),
   qrCanvas: document.getElementById("qrCanvas"),
   qrUrl: document.getElementById("qrUrl"),
+  qrWarn: document.getElementById("qrWarn"),
   copyUrl: document.getElementById("copyUrl")
 };
 
@@ -1173,23 +1228,29 @@ let arActive = false;
 let camStream = null;
 let slides = [];
 let slideIdx = 0;
+let galToken = 0;
 
 function setStatus(msg, hot = false) {
   el.statusPill.textContent = msg;
   el.statusPill.classList.toggle("is-hot", hot);
 }
 
+function setIslaParam(num) {
+  try {
+    const u = new URL(window.location.href);
+    if (num) u.searchParams.set("isla", num);
+    else u.searchParams.delete("isla");
+    history.replaceState({}, "", u.toString());
+  } catch {
+    // En file:// el navegador puede bloquear replaceState
+  }
+}
+
 function probeImg(url) {
   const safeUrl = encodeURI(url);
   return new Promise(res => {
     const img = new Image();
-    img.onload = () => {
-      if (!img.naturalWidth || !img.naturalHeight) {
-        res(null);
-        return;
-      }
-      res(safeUrl);
-    };
+    img.onload = () => res(img.naturalWidth && img.naturalHeight ? safeUrl : null);
     img.onerror = () => res(null);
     img.src = safeUrl;
   });
@@ -1200,31 +1261,16 @@ async function resolveAssetImg(base, extraAliases = []) {
   const cacheKey = `${base}|${extraAliases.join(",")}`;
   if (imgCache.has(cacheKey)) return imgCache.get(cacheKey);
   const p = (async () => {
-    const candidates = [];
-    const seen = new Set();
-    const addCandidate = u => {
-      if (!u || seen.has(u)) return;
-      seen.add(u);
-      candidates.push(u);
-    };
-
-    const rawList = [base, ...extraAliases];
-    for (const name of rawList) {
-      const hasExt = EXTS.some(ext => name.toLowerCase().endsWith(ext.toLowerCase()));
-      if (hasExt) {
-        addCandidate(name);
-      } else {
-        for (const ext of EXTS) {
-          addCandidate(name + ext);
-          addCandidate(`${name}-v1${ext}`);
-          addCandidate(`${name}-v2${ext}`);
-        }
-      }
-    }
-
-    for (const candidate of candidates) {
-      const ok = await probeImg(candidate);
-      if (ok) return ok;
+    // Cada nombre se prueba con todas sus extensiones en paralelo;
+    // los nombres se recorren en orden de prioridad.
+    const groups = [base, ...extraAliases].map(name =>
+      hasImgExt(name)
+        ? [name]
+        : EXTS.flatMap(ext => [name + ext, `${name}-v1${ext}`, `${name}-v2${ext}`])
+    );
+    for (const group of groups) {
+      const hit = (await Promise.all(group.map(probeImg))).find(Boolean);
+      if (hit) return hit;
     }
     return null;
   })();
@@ -1315,9 +1361,8 @@ function buildCatalog() {
     const img = card.querySelector("img");
 
     resolveAssetImg(isla.portada, isla.aliases || []).then(src => {
-      if (src) {
-        img.src = src;
-      }
+      if (src) img.src = src;
+      else card.querySelector(".island-box").classList.add("is-empty");
     });
 
     const cardMain = card.querySelector(".card-main");
@@ -1333,6 +1378,8 @@ function buildCatalog() {
   });
 }
 
+let catalogScroll = 0;
+
 function openIsland(idx) {
   const isla = ISLAS[idx];
   if (!isla) return;
@@ -1340,21 +1387,22 @@ function openIsland(idx) {
   modelLoaded = false;
 
   exitArTo3D();
-
-  const u = new URL(window.location.href);
-  u.searchParams.set("isla", isla.numero);
-  history.replaceState({}, "", u.toString());
+  setIslaParam(isla.numero);
 
   el.hudNum.textContent = `Isla ${isla.numero}`;
   el.hudName.textContent = isla.nombre;
   el.loadBar.style.width = "12%";
   setStatus(`Cargando ${isla.nombre} en 3D…`);
-  el.mv.setAttribute("auto-rotate", "");
-  el.mv.src = encodeURI(isla.modelo);
 
+  catalogScroll = window.scrollY;
   el.catalogView.style.display = "none";
   el.stage.classList.add("is-active");
   document.body.classList.add("in-viewer");
+
+  // Se asigna por atributo para que funcione aunque <model-viewer> aún no esté registrado
+  el.mv.setAttribute("alt", `Modelo 3D de ${isla.nombre}`);
+  el.mv.setAttribute("auto-rotate", "");
+  el.mv.setAttribute("src", encodeURI(isla.modelo));
 }
 
 function closeIsland() {
@@ -1366,10 +1414,8 @@ function closeIsland() {
   el.stage.classList.remove("is-active", "is-ar-mode", "has-cam");
   el.catalogView.style.display = "block";
   document.body.classList.remove("in-viewer");
-
-  const u = new URL(window.location.href);
-  u.searchParams.delete("isla");
-  history.replaceState({}, "", u.toString());
+  window.scrollTo(0, catalogScroll);
+  setIslaParam(null);
 }
 
 function closeModals() {
@@ -1381,20 +1427,24 @@ async function openGalleryFor(idx) {
   currentIdx = idx;
   const isla = ISLAS[idx];
   if (!isla) return;
+  const token = ++galToken;
 
   el.galTitle.textContent = `Galería · ${isla.nombre}`;
   el.galDesc.textContent = isla.descripcion;
   el.galBox.style.display = "block";
+  el.galImg.removeAttribute("src");
   el.galCap.textContent = "Cargando imágenes…";
   el.galCount.textContent = "";
   el.modalGallery.classList.add("is-open");
 
   const resolved = await Promise.all(
     isla.fotos.map(async f => {
-      const src = await resolveAssetImg(f.archivo, []);
+      // Si el archivo ya trae extensión no hace falta descargarlo para comprobarlo
+      const src = hasImgExt(f.archivo) ? encodeURI(f.archivo) : await resolveAssetImg(f.archivo, []);
       return src ? { src, pie: f.pie } : null;
     })
   );
+  if (token !== galToken) return; // se abrió otra galería mientras tanto
   slides = resolved.filter(Boolean);
 
   if (!slides.length && typeof el.mv.toDataURL === "function") {
@@ -1414,6 +1464,7 @@ async function openGalleryFor(idx) {
     renderSlide();
   } else {
     el.galBox.style.display = "none";
+    el.galDesc.textContent = `${isla.descripcion} · Aún no hay fotos para esta isla.`;
   }
 }
 
@@ -1421,28 +1472,55 @@ function renderSlide() {
   const s = slides[slideIdx];
   if (!s) return;
   el.galImg.src = s.src;
+  el.galImg.alt = s.pie;
   el.galCap.textContent = s.pie;
   el.galCount.textContent = `${slideIdx + 1} / ${slides.length}`;
 }
+
+// Si una foto no existe, se omite en vez de mostrar un icono roto
+el.galImg.addEventListener("error", () => {
+  if (!el.galImg.getAttribute("src")) return;
+  slides.splice(slideIdx, 1);
+  if (!slides.length) {
+    el.galBox.style.display = "none";
+    el.galDesc.textContent = "No se pudieron cargar las fotos de esta isla.";
+    return;
+  }
+  slideIdx %= slides.length;
+  renderSlide();
+});
 
 function openQr() {
   const isla = ISLAS[currentIdx];
   if (!isla) return;
   const u = new URL(window.location.href);
+  u.hash = "";
   u.searchParams.set("isla", isla.numero);
   const target = u.toString();
   el.qrTitle.textContent = `QR · ${isla.nombre}`;
   el.qrUrl.value = target;
   el.copyUrl.textContent = "Copiar enlace";
-  QREncoder.draw(el.qrCanvas, target);
+  el.qrWarn.hidden = !(["localhost", "127.0.0.1", "::1", ""].includes(u.hostname) || u.protocol === "file:");
+  try {
+    QREncoder.draw(el.qrCanvas, target);
+  } catch {
+    el.qrCanvas.getContext("2d").clearRect(0, 0, el.qrCanvas.width, el.qrCanvas.height);
+    el.copyUrl.textContent = "URL muy larga: copia el enlace";
+  }
   el.modalQr.classList.add("is-open");
 }
 
 let downPos = null;
 let dragMoved = false;
 
+// Solo cuenta como "clic en el modelo" si el toque cae sobre la geometría
+const hitsModel = e =>
+  typeof el.mv.positionAndNormalFromPoint !== "function" ||
+  !!el.mv.positionAndNormalFromPoint(e.clientX, e.clientY);
+
 el.mv.addEventListener("pointerdown", e => {
   if (!el.stage.classList.contains("is-active")) return;
+  if (!e.isPrimary) { dragMoved = true; return; } // segundo dedo (pellizco)
   downPos = { x: e.clientX, y: e.clientY };
   dragMoved = false;
 }, { capture: true });
@@ -1457,6 +1535,7 @@ el.mv.addEventListener("pointermove", e => {
 }, { capture: true });
 
 el.mv.addEventListener("pointerup", e => {
+  if (!e.isPrimary) return;
   if (!downPos || !el.stage.classList.contains("is-active")) {
     downPos = null;
     dragMoved = false;
@@ -1468,7 +1547,7 @@ el.mv.addEventListener("pointerup", e => {
   downPos = null;
   dragMoved = false;
 
-  if (wasTap) {
+  if (wasTap && modelLoaded && hitsModel(e)) {
     openGalleryFor(currentIdx);
   }
 }, { capture: true });
@@ -1538,12 +1617,18 @@ el.closeQr.addEventListener("click", closeModals);
 });
 
 document.addEventListener("keydown", e => {
+  const galOpen = el.modalGallery.classList.contains("is-open");
   if (e.key === "Escape") {
-    if (el.modalGallery.classList.contains("is-open") || el.modalQr.classList.contains("is-open")) {
+    if (galOpen || el.modalQr.classList.contains("is-open")) {
       closeModals();
     } else if (arActive) {
       exitArTo3D("Clic en el modelo 3D para abrir galería · Arrastra para girar");
+    } else if (el.stage.classList.contains("is-active")) {
+      closeIsland();
     }
+  } else if (galOpen && slides.length) {
+    if (e.key === "ArrowLeft") el.prevSlide.click();
+    if (e.key === "ArrowRight") el.nextSlide.click();
   }
 });
 
