@@ -1397,6 +1397,17 @@ async function openGalleryFor(idx) {
   );
   slides = resolved.filter(Boolean);
 
+  if (!slides.length && typeof el.mv.toDataURL === "function") {
+    try {
+      const snap = el.mv.toDataURL("image/png");
+      if (snap && snap.length > 100) {
+        slides.push({ src: snap, pie: `${isla.nombre} · Captura 3D` });
+      }
+    } catch {
+      // Ignora si el canvas no permite captura
+    }
+  }
+
   if (slides.length) {
     el.galBox.style.display = "block";
     slideIdx = 0;
