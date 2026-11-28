@@ -281,8 +281,7 @@
     overflow:visible;
   }
 
-  .island-box img,
-  .island-box .thumb-mv{
+  .island-box img{
     width:100%;
     height:100%;
     object-fit:contain;
@@ -290,16 +289,7 @@
     filter:drop-shadow(0 18px 24px rgba(0,0,0,.75));
     transition:transform .36s var(--ease),filter .36s var(--ease);
   }
-  .island-box .thumb-mv{
-    --poster-color:transparent;
-    pointer-events:none;
-  }
-  .island-box .thumb-mv::part(default-ar-button),
-  .island-box .thumb-mv::part(default-progress-bar){
-    display:none;
-  }
-  .card:hover .island-box img,
-  .card:hover .island-box .thumb-mv{
+  .card:hover .island-box img{
     transform:scale(1.07) translateY(-4px);
     filter:drop-shadow(0 24px 30px rgba(0,0,0,.85));
   }
@@ -1189,7 +1179,7 @@ function setStatus(msg, hot = false) {
   el.statusPill.classList.toggle("is-hot", hot);
 }
 
-function probeImg(url, rawOnly = false) {
+function probeImg(url) {
   const safeUrl = encodeURI(url);
   return new Promise(res => {
     const img = new Image();
@@ -1198,16 +1188,16 @@ function probeImg(url, rawOnly = false) {
         res(null);
         return;
       }
-      res({ src: safeUrl, cut: false });
+      res(safeUrl);
     };
     img.onerror = () => res(null);
     img.src = safeUrl;
   });
 }
 
-async function resolveAssetImg(base, extraAliases = [], rawOnly = false) {
+async function resolveAssetImg(base, extraAliases = []) {
   if (!base || base.toLowerCase().endsWith(".glb")) return null;
-  const cacheKey = `${rawOnly ? "raw" : "direct"}|${base}|${extraAliases.join(",")}`;
+  const cacheKey = `${base}|${extraAliases.join(",")}`;
   if (imgCache.has(cacheKey)) return imgCache.get(cacheKey);
   const p = (async () => {
     const candidates = [];
@@ -1233,7 +1223,7 @@ async function resolveAssetImg(base, extraAliases = [], rawOnly = false) {
     }
 
     for (const candidate of candidates) {
-      const ok = await probeImg(candidate, rawOnly);
+      const ok = await probeImg(candidate);
       if (ok) return ok;
     }
     return null;
@@ -1268,7 +1258,7 @@ async function enterArMode() {
       await el.mv.activateAR();
       return;
     } catch {
-      // Respaldo con cámara en vivo
+      // Continúa hacia respaldo de cámara si el dispositivo no inicia AR nativo
     }
   }
 
@@ -1324,9 +1314,9 @@ function buildCatalog() {
     `;
     const img = card.querySelector("img");
 
-    resolveAssetImg(isla.portada, isla.aliases || [], false).then(res => {
-      if (res && res.src) {
-        img.src = res.src;
+    resolveAssetImg(isla.portada, isla.aliases || []).then(src => {
+      if (src) {
+        img.src = src;
       }
     });
 
@@ -1401,22 +1391,11 @@ async function openGalleryFor(idx) {
 
   const resolved = await Promise.all(
     isla.fotos.map(async f => {
-      const res = await resolveAssetImg(f.archivo, [], true);
-      return res ? { src: res.src, pie: f.pie } : null;
+      const src = await resolveAssetImg(f.archivo, []);
+      return src ? { src, pie: f.pie } : null;
     })
   );
   slides = resolved.filter(Boolean);
-
-  if (!slides.length && typeof el.mv.toDataURL === "function") {
-    try {
-      const snap = el.mv.toDataURL("image/png");
-      if (snap && snap.length > 100) {
-        slides.push({ src: snap, pie: `${isla.nombre} · Captura 3D` });
-      }
-    } catch {
-      // Ignora si el canvas no permite captura
-    }
-  }
 
   if (slides.length) {
     el.galBox.style.display = "block";
